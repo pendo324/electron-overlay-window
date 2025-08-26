@@ -58,19 +58,17 @@ struct ow_event {
 };
 
 static uv_thread_t hook_tid;
+typedef void (*ow_start_hook_t)(char *target_window_title, void *overlay_window_id);
+typedef void (*ow_activate_overlay_t)(void);
+typedef void (*ow_focus_target_t)(void);
+typedef void (*ow_cleanup_t)(void);
 
-// Passed the title and a pointer to the platform-specific window ID.
-// Window ID format depends on platform, see
-// https://www.electronjs.org/docs/api/browser-window#wingetnativewindowhandle
-void ow_start_hook(char* target_window_title, void* overlay_window_id);
-
-void ow_activate_overlay();
-
-void ow_focus_target();
+extern ow_start_hook_t ow_start_hook;
+extern ow_activate_overlay_t ow_activate_overlay;
+extern ow_focus_target_t ow_focus_target;
+extern ow_cleanup_t ow_cleanup;
 
 void ow_emit_event(struct ow_event* event);
-
-void ow_screenshot(uint8_t* out, uint32_t width, uint32_t height);
 
 #ifdef __cplusplus
 }

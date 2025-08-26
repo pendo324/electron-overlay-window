@@ -5,16 +5,16 @@
 #include <wayland-client.h>
 #include <wayland-client-protocol.h>
 #include "overlay_window.h"
-#include "wayland-protocols.h"
+#include "plasma-window-management-client-protocol.h"
 
 // Forward declarations
-static void add_window(struct org_kde_plasma_window *window, const char *title);
+static void add_window(const char *window, const char *title);
 static void plasma_window_handle_title_changed(void *data, struct org_kde_plasma_window *org_kde_plasma_window, const char *title);
-static void plasma_window_handle_state_changed(void *data, struct org_kde_plasma_window *org_kde_plasma_window, uint32_t changed, uint32_t set);
 static void plasma_window_handle_geometry(void *data, struct org_kde_plasma_window *org_kde_plasma_window, int32_t x, int32_t y, uint32_t width, uint32_t height);
 static void plasma_window_handle_unmapped(void *data, struct org_kde_plasma_window *org_kde_plasma_window);
 static void plasma_window_handle_mapped(void *data, struct org_kde_plasma_window *org_kde_plasma_window);
 static void plasma_window_handle_active_changed(void *data, struct org_kde_plasma_window *org_kde_plasma_window);
+static void plasma_window_handle_state_changed(void *data, struct org_kde_plasma_window *org_kde_plasma_window, uint32_t flags);
 static uv_thread_t hook_tid;
 
 // Wayland protocols
@@ -75,13 +75,17 @@ static void registry_handle_global(void *data, struct wl_registry *registry,
                                  uint32_t name, const char *interface, uint32_t version)
 {
   if (strcmp(interface, "wl_compositor") == 0) {
+    printf("Wayland compositor found\n");
     compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 1);
   } else if (strcmp(interface, "wl_shell") == 0) {
+    printf("Wayland shell found\n");
     shell = wl_registry_bind(registry, name, &wl_shell_interface, 1);
   } else if (strcmp(interface, "wl_seat") == 0) {
+    printf("Wayland seat found\n");
     seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
   } else if (strcmp(interface, "org_kde_plasma_window_management") == 0) {
     // KDE Plasma window management protocol
+    printf("KDE Plasma window management protocol found\n");
     plasma_window_management = wl_registry_bind(registry, name, 
                                                &org_kde_plasma_window_management_interface, 1);
   }
@@ -99,25 +103,17 @@ static const struct wl_registry_listener registry_listener = {
 };
 
 // KDE Plasma window management listeners
-static void plasma_window_management_handle_window(void *data,
-                                                 struct org_kde_plasma_window_management *org_kde_plasma_window_management,
-                                                 struct org_kde_plasma_window *window)
-{
-  // Handle new window creation
-  add_window(window, NULL); // Title will be set when title_changed is called
-}
-
 static void plasma_window_management_handle_window_with_uuid(void *data,
-                                                           struct org_kde_plasma_window_management *org_kde_plasma_window_management,
-                                                           struct org_kde_plasma_window *window,
-                                                           const char *uuid)
+				 struct org_kde_plasma_window_management *org_kde_plasma_window_management,
+				 uint32_t id,
+				 const char *uuid)
 {
   // Handle window with UUID
-  add_window(window, NULL); // Title will be set when title_changed is called
+  add_window(uuid, NULL); // Title will be set when title_changed is called
 }
 
+
 static const struct org_kde_plasma_window_management_listener plasma_window_management_listener = {
-  .window = plasma_window_management_handle_window,
   .window_with_uuid = plasma_window_management_handle_window_with_uuid,
 };
 
@@ -127,18 +123,15 @@ static const struct org_kde_plasma_window_listener plasma_window_listener = {
   .state_changed = plasma_window_handle_state_changed,
   .geometry = plasma_window_handle_geometry,
   .unmapped = plasma_window_handle_unmapped,
-  .mapped = plasma_window_handle_mapped,
-  .active_changed = plasma_window_handle_active_changed,
 };
 
 // Helper functions for window management
-static void add_window(struct org_kde_plasma_window *window, const char *title) {
+static void add_window(const char *uuid, const char *title) {
   if (window_count >= window_capacity) {
     window_capacity = window_capacity == 0 ? 10 : window_capacity * 2;
     windows = realloc(windows, window_capacity * sizeof(struct wayland_window));
   }
   
-  windows[window_count].window = window;
   windows[window_count].title = title ? strdup(title) : NULL;
   windows[window_count].window_id = window_count;
   windows[window_count].is_active = false;
@@ -146,6 +139,8 @@ static void add_window(struct org_kde_plasma_window *window, const char *title) 
   windows[window_count].bounds = (struct ow_window_bounds){0, 0, 0, 0};
   
   // Add listener to the window
+  struct org_kde_plasma_window *window = org_kde_plasma_window_management_get_window_by_uuid(plasma_window_management, uuid);
+  windows[window_count].window = window;
   org_kde_plasma_window_add_listener(window, &plasma_window_listener, &windows[window_count]);
   
   window_count++;
@@ -177,8 +172,8 @@ static void remove_window(struct org_kde_plasma_window *window) {
 }
 
 static void plasma_window_handle_title_changed(void *data,
-                                             struct org_kde_plasma_window *org_kde_plasma_window,
-                                             const char *title)
+			      struct org_kde_plasma_window *org_kde_plasma_window,
+			      const char *title)
 {
   struct wayland_window *window = (struct wayland_window*)data;
   
@@ -208,9 +203,8 @@ static void plasma_window_handle_title_changed(void *data,
 }
 
 static void plasma_window_handle_state_changed(void *data,
-                                             struct org_kde_plasma_window *org_kde_plasma_window,
-                                             uint32_t changed,
-                                             uint32_t set)
+			      struct org_kde_plasma_window *org_kde_plasma_window,
+			      uint32_t flags)
 {
   struct wayland_window *window = (struct wayland_window*)data;
   
@@ -218,8 +212,8 @@ static void plasma_window_handle_state_changed(void *data,
   bool was_fullscreen = window->is_fullscreen;
   bool was_active = window->is_active;
   
-  window->is_fullscreen = (set & ORG_KDE_PLASMA_WINDOW_STATE_FULLSCREEN) != 0;
-  window->is_active = (set & ORG_KDE_PLASMA_WINDOW_STATE_ACTIVE) != 0;
+  window->is_fullscreen = (flags & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_FULLSCREEN) != 0;
+  window->is_active = (flags & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ACTIVE) != 0;
   
   // Check if this is our target window
   if (target_info.title && window->title && strcmp(window->title, target_info.title) == 0) {
@@ -286,12 +280,6 @@ static void plasma_window_handle_unmapped(void *data,
   }
   
   remove_window(org_kde_plasma_window);
-}
-
-static void plasma_window_handle_mapped(void *data,
-                                      struct org_kde_plasma_window *org_kde_plasma_window)
-{
-  // Window mapped - no specific action needed
 }
 
 static void plasma_window_handle_active_changed(void *data,
@@ -362,11 +350,6 @@ static void wayland_cleanup() {
 }
 
 static void hook_thread(void* _arg) {
-  if (!detect_wayland_environment()) {
-    // Not running on Wayland, exit
-    return;
-  }
-  
   display = wl_display_connect(NULL);
   if (!display) {
     fprintf(stderr, "Failed to connect to Wayland display\n");
@@ -398,31 +381,33 @@ static void hook_thread(void* _arg) {
   wayland_cleanup();
 }
 
-void ow_wayland_start_hook(char* target_window_title, void* overlay_window_id) {
-  if (!detect_wayland_environment()) {
-    // Fall back to X11 or other backend
-    return;
-  }
-  
+void kde_start_hook(char* target_window_title, void* overlay_window_id) {
   target_info.title = strdup(target_window_title);
   if (overlay_window_id) {
     overlay_info.window_id = *(uint32_t*)overlay_window_id;
   }
   
+  printf("Starting KDE Wayland hook for target window: %s\n", target_window_title);
+
   uv_thread_create(&hook_tid, hook_thread, NULL);
 }
 
-void ow_wayland_activate_overlay() {
+void kde_activate_overlay() {
   // Activate overlay window on Wayland
   // Implementation depends on specific window management protocol
 }
 
-void ow_wayland_focus_target() {
+void kde_focus_target() {
   // Focus target window on Wayland
   // Implementation depends on specific window management protocol
 }
 
-void ow_wayland_screenshot(uint8_t* out, uint32_t width, uint32_t height) {
+void kde_screenshot(uint8_t* out, uint32_t width, uint32_t height) {
   // Screenshot functionality on Wayland
   // Not implemented yet
-} 
+}
+
+void kde_cleanup() {
+  // Focus target window on Wayland
+  // Implementation depends on specific window management protocol
+}

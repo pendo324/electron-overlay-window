@@ -4,10 +4,11 @@
 #include <node_api.h>
 #include "napi_helpers.h"
 #include "overlay_window.h"
+#include "posix.h"
 
 #ifdef __linux__
-extern void ow_x11_start_hook(char* target_window_title, void* overlay_window_id);
-extern void ow_wayland_start_hook(char* target_window_title, void* overlay_window_id);
+// extern void ow_x11_start_hook(char* target_window_title, void* overlay_window_id);
+// extern void ow_wayland_start_hook(char* target_window_title, void* overlay_window_id);
 #endif
 
 static napi_threadsafe_function threadsafe_fn = NULL;
@@ -195,17 +196,9 @@ napi_value AddonStart(napi_env env, napi_callback_info info) {
   NAPI_THROW_IF_FAILED(env, status, NULL);
 
 #ifdef __linux__
-  const char* wayland_display = getenv("WAYLAND_DISPLAY");
-  const char* xdg_session_type = getenv("XDG_SESSION_TYPE");
-  int use_wayland = (wayland_display && wayland_display[0]) || (xdg_session_type && strcmp(xdg_session_type, "wayland") == 0);
-  if (use_wayland) {
-    ow_wayland_start_hook(target_window_title, overlay_window_id);
-  } else {
-    ow_x11_start_hook(target_window_title, overlay_window_id);
-  }
-#else
-  ow_start_hook(target_window_title, overlay_window_id);
+  setup_posix();
 #endif
+  ow_start_hook(target_window_title, overlay_window_id);
 
   return NULL;
 }

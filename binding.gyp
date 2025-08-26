@@ -19,10 +19,10 @@
               'oleacc.lib'
             ]
           },
-      	  'sources': [
+          'sources': [
             'src/lib/windows.c',
           ]
-      	}],
+        }],
         ['OS=="linux"', {
           'defines': [
             '_GNU_SOURCE'
@@ -33,9 +33,12 @@
             ]
           },
           'cflags': ['-std=c99', '-pedantic', '-Wall', '-pthread'],
-      	  'sources': [
+          'sources': [
             'src/lib/x11.c',
-            'src/lib/wayland.c',
+            'src/lib/kde.c',
+            'src/lib/posix.c',
+            'src/lib/wayland-protocols.h',
+            'src/lib/plasma-window-management-protocol.c'
           ]
         }],
         ['OS=="mac"', {
